@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Comparateur de bachelors en économie en Europe : coûts, classements, admission, candidatures.">
+<title>Bachelors en économie · Comparateur Europe</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="side" aria-label="Liste des universités">
+  <header class="top">
+    <h1>Bachelors en économie · Europe</h1>
+    <form id="filters" role="search" onsubmit="return false">
+      <label class="sr" for="q">Rechercher</label>
+      <input id="q" type="search" placeholder="École, ville ou pays…" autocomplete="off">
+
+      <div class="field">
+        <label for="budget">Budget max de l'école par an : <output id="budgetOut" for="budget"></output></label>
+        <input id="budget" type="range" min="0" max="50000" step="500" value="50000">
+        <label class="chk"><input id="housing" type="checkbox"> inclure le logement</label>
+      </div>
+
+      <fieldset class="field">
+        <legend>Accessibilité <span class="hint">(1 = très sélectif, 5 = accessible)</span></legend>
+        <div class="accs" id="accs">
+          <button type="button" class="a1" aria-pressed="false" data-acc="1">1</button>
+          <button type="button" class="a2" aria-pressed="false" data-acc="2">2</button>
+          <button type="button" class="a3" aria-pressed="false" data-acc="3">3</button>
+          <button type="button" class="a4" aria-pressed="false" data-acc="4">4</button>
+          <button type="button" class="a5" aria-pressed="false" data-acc="5">5</button>
+        </div>
+      </fieldset>
+
+      <div class="row">
+        <label><span class="sr">Pays</span><select id="pays"><option value="">Tous les pays</option></select></label>
+        <label><span class="sr">Langue</span><select id="langue"><option value="">Toutes les langues</option></select></label>
+      </div>
+      <label class="sortl">Trier par
+        <select id="sort">
+          <option value="cost">Coût</option>
+          <option value="qs">Classement QS</option>
+          <option value="ft">Classement FT</option>
+          <option value="acc">Accessibilité</option>
+          <option value="group">Par concours</option>
+        </select>
+      </label>
+    </form>
+  </header>
+
+  <p id="count" class="count" aria-live="polite"></p>
+  <ul id="list" class="list"></ul>
+
+  <details id="basket" class="basket">
+    <summary id="basketSum">Mes candidatures</summary>
+    <div id="basketBody"></div>
+  </details>
+</aside>
+
+<main id="mapWrap">
+  <div id="map" role="region" aria-label="Carte des universités"></div>
+  <button id="europe" type="button" class="europe">Vue Europe</button>
+</main>
+
+<section id="detail" class="detail" role="dialog" aria-labelledby="dTitle" aria-hidden="true">
+  <button id="close" type="button" class="close" aria-label="Fermer la fiche">×</button>
+  <div id="dBody"></div>
+</section>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="app.js"></script>
+</body>
+</html>

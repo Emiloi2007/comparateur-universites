@@ -12,7 +12,7 @@ const GROUP_ORDER = [
 const FLAGS = {
   'Royaume-Uni': '🇬🇧', Italie: '🇮🇹', Espagne: '🇪🇸', Suède: '🇸🇪', 'Pays-Bas': '🇳🇱', Portugal: '🇵🇹',
   Autriche: '🇦🇹', Irlande: '🇮🇪', Danemark: '🇩🇰', Belgique: '🇧🇪', Finlande: '🇫🇮', Allemagne: '🇩🇪',
-  Suisse: '🇨🇭', France: '🇫🇷',
+  Suisse: '🇨🇭', France: '🇫🇷', 'États-Unis': '🇺🇸', Canada: '🇨🇦',
 };
 const ACC_LABELS = ['', 'très sélectif', 'sélectif', 'sélection moyenne', 'plutôt accessible', 'accessible'];
 const STORE = 'mesCandidatures';
@@ -38,8 +38,9 @@ const savePicks = () => { try { localStorage.setItem(STORE, JSON.stringify([...p
 
 /* ---------- Carte ---------- */
 const map = L.map('map', { zoomSnap: 0.5 }).setView([50, 10], 4);
-// CartoDB Positron exige maintenant une clé API (tuiles « API KEY REQUIRED ») : fond clair Esri équivalent, sans clé.
-L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+// CartoDB Positron exige maintenant une clé API (tuiles « API KEY REQUIRED ») : fonds Esri équivalents, sans clé.
+const darkMap = matchMedia('(prefers-color-scheme: dark)').matches;
+L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${darkMap ? 'Dark' : 'Light'}_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
   attribution: 'Tuiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
   maxZoom: 16,
 }).addTo(map);
@@ -69,18 +70,23 @@ function visible(u) {
 }
 
 /* ---------- Rendu de la liste ---------- */
+const icon = (id, cls = 'i') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 const qsBadge = (u) => (u.qsR < 999 ? `QS ${u.qsR}<sup>e</sup> Europe` : 'QS hors top 50');
+const isMobile = () => matchMedia('(max-width: 767px)').matches;
 
 const card = (u) => `<li class="card${selected === u.i ? ' sel' : ''}" data-i="${u.i}">
   <input type="checkbox" class="pick" data-i="${u.i}"${picks.has(u.nom) ? ' checked' : ''} aria-label="Ajouter ${esc(u.nom)} à mes candidatures">
   <button type="button" class="open" data-i="${u.i}" aria-label="${esc(u.nom)} : ouvrir la fiche">
-    <span class="name">${esc(u.nom)}</span>
-    <span class="meta"><span aria-hidden="true">${FLAGS[u.pays] || ''}</span> ${esc(u.ville)}, ${esc(u.pays)}</span>
-    <span class="badges">
-      <span class="price">${u.fraisEur ? eur(u.fraisEur) + '/an' : 'Gratuit (UE)'}</span>
-      <span class="b acc a${u.acc}" title="Accessibilité ${u.acc}/5 : ${ACC_LABELS[u.acc]}">Accès ${u.acc}/5</span>
-      <span class="b qs">${qsBadge(u)}</span>
+    <span class="txt">
+      <span class="name">${esc(u.nom)}</span>
+      <span class="meta"><span aria-hidden="true">${FLAGS[u.pays] || ''}</span> ${esc(u.ville)}, ${esc(u.pays)}</span>
+      <span class="badges">
+        <span class="price">${u.fraisEur ? eur(u.fraisEur) + '/an' : 'Gratuit (UE)'}</span>
+        <span class="b acc a${u.acc}" title="Accessibilité ${u.acc}/5 : ${ACC_LABELS[u.acc]}">Accès ${u.acc}/5</span>
+        <span class="b qs">${qsBadge(u)}</span>
+      </span>
     </span>
+    ${icon('chevron', 'i chev')}
   </button>
 </li>`;
 
@@ -92,16 +98,22 @@ function render() {
     if (state.sort === 'group' && u.grp !== cur) {
       cur = u.grp;
       const n = vis.filter((x) => x.grp === cur).length;
-      html += `<li class="group"><h2>${esc(cur)}</h2><span>${n} école${n > 1 ? 's' : ''} · candidature : ${fee(groupCost(cur))} (une fois)</span></li>`;
+      html += `<li class="group-h"><h2>${esc(cur)}</h2><p>${n} école${n > 1 ? 's' : ''} · candidature : ${fee(groupCost(cur))}, payée une fois</p></li>`;
     }
     html += card(u);
   }
   $('#list').innerHTML = html || '<li class="empty">Aucune université ne correspond aux filtres.</li>';
-  $('#count').textContent = `${vis.length} université${vis.length > 1 ? 's' : ''} affichée${vis.length > 1 ? 's' : ''} sur ${U.length}`;
+  $('#count').textContent = `${vis.length} sur ${U.length} universités`;
 
   const shown = new Set(vis.map((u) => u.i));
   markers.forEach((m, i) => (shown.has(i) ? m.addTo(map) : m.remove()));
   if (selected != null) markers[selected].getElement()?.classList.add('hl');
+
+  // pastille du bouton Filtres : nombre de critères actifs
+  const active = [state.q.trim(), state.budget < BUDGET_MAX, state.acc.size, state.pays, state.langue].filter(Boolean).length;
+  $('#fBadge').hidden = !active;
+  $('#fBadge').textContent = active;
+  $('#openFilters').setAttribute('aria-label', active ? `Filtres, ${active} actif${active > 1 ? 's' : ''}` : 'Filtres');
 }
 
 /* ---------- Mes candidatures ---------- */
@@ -118,70 +130,91 @@ function renderBasket() {
   const total = list.reduce((s, [, g]) => s + (g.fee ?? 0), 0);
   const unknown = list.some(([, g]) => g.fee == null);
 
-  $('#basketSum').innerHTML = `Mes candidatures : <b>${sel.length}</b> école${sel.length > 1 ? 's' : ''} · ${eur(total)}${unknown ? ' + non communiqué' : ''}`;
+  $('#bBadge').hidden = !sel.length;
+  $('#bBadge').textContent = sel.length;
+  $('#openBasket').setAttribute('aria-label', `Mes candidatures, ${sel.length} école${sel.length > 1 ? 's' : ''}`);
   $('#basketBody').innerHTML = sel.length
-    ? `<h3>Démarches à faire (${list.length})</h3><ul>${list.map(([g, v]) => `<li>${esc(g)} : ${v.n} école${v.n > 1 ? 's' : ''}, ${fee(v.fee)}</li>`).join('')}</ul>
-       <h3>Total des frais de candidature</h3><p>${eur(total)}${unknown ? ' (certains frais non communiqués)' : ''}, chaque démarche comptée une seule fois.</p>
-       <h3>Écoles cochées</h3><ul>${sel.map((u) => `<li>${esc(u.nom)}</li>`).join('')}</ul>`
-    : '<p>Cochez la case d\'une école dans la liste pour l\'ajouter.</p>';
+    ? `<h3 class="group-title">Résumé</h3>
+       <div class="group">
+         <div class="row"><span class="row-label"><span class="ico c-navy" aria-hidden="true">${icon('cap')}</span>Écoles choisies</span><span class="value">${sel.length}</span></div>
+         <div class="row"><span class="row-label"><span class="ico c-orange" aria-hidden="true">${icon('send')}</span>Démarches à faire</span><span class="value">${list.length}</span></div>
+         <div class="row total"><span class="row-label"><span class="ico c-green" aria-hidden="true">${icon('euro')}</span>Frais de candidature</span><span>${eur(total)}${unknown ? ' + ?' : ''}</span></div>
+       </div>
+       <h3 class="group-title">Démarches (chacune payée une fois)</h3>
+       <div class="group kv">${list.map(([g, v]) => `<div class="row"><span class="v">${esc(g)}</span><span class="k">${v.n} école${v.n > 1 ? 's' : ''} · ${fee(v.fee)}</span></div>`).join('')}</div>
+       <h3 class="group-title">Écoles cochées</h3>
+       <div class="group kv">${sel.map((u) => `<div class="row"><span class="v">${esc(u.nom)}</span><span class="k">${esc(u.ville)}, ${esc(u.pays)}</span></div>`).join('')}</div>
+       ${unknown ? '<p class="footnote">« ? » : certains frais de candidature ne sont pas communiqués.</p>' : ''}`
+    : `<div class="basket-empty">${icon('check-list')}<p>Aucune école choisie.<br>Touchez le rond à gauche d'une école pour l'ajouter.</p></div>`;
 }
 
 /* ---------- Fiche détaillée ---------- */
-const sec = (ico, title, body) => `<section><h3><span aria-hidden="true">${ico}</span> ${title}</h3>${body}</section>`;
-const dl = (rows) => `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+const sec = (ico, color, title, body) => `<h3 class="sec-title"><span class="ico ${color}" aria-hidden="true">${icon(ico)}</span>${title}</h3><div class="group kv">${body}</div>`;
+const rows = (list) => list.map(([k, v]) => `<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('');
 
 function detailHtml(u) {
   const local = u.devise === 'EUR' ? '' : ` <small>(${(u.frais ?? 0).toLocaleString('fr-FR')} ${esc(u.devise)})</small>`;
   const gauge = [1, 2, 3, 4, 5].map((n) => `<span class="${n <= u.acc ? 'on a' + u.acc : ''}"></span>`).join('');
   const link = /^https?:\/\//.test(u.lien || '')
-    ? `<a class="btn" href="${esc(u.lien)}" target="_blank" rel="noopener noreferrer">Voir le programme ↗<span class="sr"> (nouvel onglet)</span></a>` : '';
-  return `<header>
+    ? `<a class="btn" href="${esc(u.lien)}" target="_blank" rel="noopener noreferrer">Voir le programme ${icon('external')}<span class="sr"> (nouvel onglet)</span></a>` : '';
+  return `<header class="d-head">
       <h2 id="dTitle">${esc(u.nom)}</h2>
-      <p><span aria-hidden="true">${FLAGS[u.pays] || ''}</span> ${esc(u.ville)}, ${esc(u.pays)}</p>
+      <p class="meta">${icon('pin')} <span aria-hidden="true">${FLAGS[u.pays] || ''}</span> ${esc(u.ville)}, ${esc(u.pays)}</p>
       <p class="prog">${esc(u.prog)}</p>
-      <p>Langue : ${esc(u.langue)} · Durée : ${u.duree != null ? u.duree.toLocaleString('fr-FR') : '?'} ans</p>
+      <div class="chips">
+        <span class="chip">${esc(u.langue)}</span>
+        <span class="chip">${u.duree != null ? u.duree.toLocaleString('fr-FR') : '?'} ans</span>
+        <span class="chip b acc a${u.acc}">Accès ${u.acc}/5</span>
+      </div>
     </header>
-    ${sec('💶', 'Budget', dl([
+    ${sec('euro', 'c-green', 'Budget', rows([
       ['Frais de scolarité', `${u.fraisEur ? eur(u.fraisEur) : '0 €'}/an${local}`],
       ['Logement', `${eur(u.logement)}/mois`],
-      ['Coût annuel estimé', `<b>${eur(u.cout)}</b> <small>(frais + ${HOUSING_MONTHS} mois de logement)</small>`],
+      ['Coût annuel estimé', `<b>${eur(u.cout)}</b> <small>frais + ${HOUSING_MONTHS} mois de logement</small>`],
     ]))}
-    ${sec('🏆', 'Classements', dl([
-      ['FT (Masters in Management 2026)', esc(u.ft)],
+    ${sec('trophy', 'c-yellow', 'Classements', rows([
+      ['FT · Masters in Management 2026', esc(u.ft)],
       ['QS Économie 2026', esc(u.qs)],
       ['Niveau vs IÉSEG', esc(u.niveau)],
     ]))}
-    ${sec('🎯', 'Admission', dl([
+    ${sec('cap', 'c-blue', 'Admission', rows([
       ['Accessibilité', `<span class="gauge" role="img" aria-label="${u.acc} sur 5">${gauge}</span>${u.acc}/5 · ${ACC_LABELS[u.acc]}`],
-      ['Note visée', esc(u.vise)],
+      ['Note visée au bac', esc(u.vise)],
       ['Critères', esc(u.bac)],
       ['Tests', esc(u.tests)],
     ]))}
-    ${sec('📝', 'Candidature', dl([
+    ${sec('send', 'c-orange', 'Candidature', rows([
       ['Plateforme', esc(u.plateforme)],
       ['Groupe', esc(u.grp)],
       ['Frais de candidature', fee(u.frais_candidature_eur)],
     ]))}
-    ${sec('👥', 'Alumni connus', `<p>${esc(u.alumni)}</p>`)}
-    ${sec('💬', 'Remarques', `<p>${esc(u.rem)}</p>`)}
+    ${sec('people', 'c-purple', 'Alumni connus', `<p>${esc(u.alumni)}</p>`)}
+    ${sec('note', 'c-gray', 'Remarques', `<p>${esc(u.rem)}</p>`)}
     ${link}`;
 }
 
 function select(i) {
   const u = U[i];
   if (!u) return;
-  if (selected != null) markers[selected].getElement()?.classList.remove('hl');
-  markers[selected ?? i].setZIndexOffset(0);
+  if (selected != null) markers[selected].setZIndexOffset(0).getElement()?.classList.remove('hl');
   selected = i;
   markers[i].setZIndexOffset(1000).getElement()?.classList.add('hl');
   document.querySelectorAll('.card').forEach((c) => c.classList.toggle('sel', +c.dataset.i === i));
 
-  map.flyTo([u.lat, u.lng], 13, { duration: 1.2 });
   $('#dBody').innerHTML = detailHtml(u);
   const d = $('#detail');
   d.scrollTop = 0;
+  d.inert = false;
   d.classList.add('open');
   d.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('detail-open');
+  // sur téléphone, la fiche couvre le bas : on centre l'école dans la partie visible de la carte
+  let target = L.latLng(u.lat, u.lng);
+  if (isMobile()) {
+    const hidden = Math.max(0, d.offsetHeight - (innerHeight - $('#mapWrap').offsetHeight));
+    target = map.unproject(map.project(target, 13).add([0, hidden / 2]), 13);
+  }
+  map.flyTo(target, 13, { duration: 1.2 });
   lastFocus = document.activeElement;
   $('#close').focus({ preventScroll: true });
   history.replaceState(null, '', `?u=${i}`);
@@ -192,6 +225,8 @@ function closeDetail() {
   if (!d.classList.contains('open')) return;
   d.classList.remove('open');
   d.setAttribute('aria-hidden', 'true');
+  d.inert = true;
+  document.body.classList.remove('detail-open');
   history.replaceState(null, '', location.pathname);
   lastFocus?.focus?.({ preventScroll: true });
 }
@@ -199,16 +234,38 @@ function closeDetail() {
 function europeView(animate = true) {
   const pts = markers.filter((m) => map.hasLayer(m)).map((m) => m.getLatLng());
   if (!pts.length) return;
-  const b = L.latLngBounds(pts);
+  // cadre l'Europe ; les écoles hors d'Europe (États-Unis…) restent visibles en dézoomant
+  const eu = pts.filter((p) => p.lat > 30 && p.lng > -30 && p.lng < 50);
+  const b = L.latLngBounds(eu.length ? eu : pts);
   animate ? map.flyToBounds(b, { padding: [40, 40], maxZoom: 7 }) : map.fitBounds(b, { padding: [40, 40], maxZoom: 7 });
+}
+
+/* ---------- Feuilles : filtres (intégrés sur ordinateur, feuille modale sur téléphone) ---------- */
+const filters = $('#filters');
+function layoutFilters() {
+  if (filters.open) filters.close();
+  if (!isMobile()) filters.show(); // non modale : reste dans la colonne
+}
+function openSheet(dlg) {
+  if (dlg.open) dlg.close();
+  closeDetail();
+  dlg.showModal();
+}
+function wireSheet(dlg) {
+  // toucher le fond grisé ferme la feuille
+  dlg.addEventListener('click', (e) => { if (e.target === dlg && (dlg !== filters || isMobile())) dlg.close(); });
+  dlg.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => dlg.close()));
 }
 
 /* ---------- Événements ---------- */
 function bind() {
+  const budget = $('#budget');
+  const showBudget = () => {
+    $('#budgetOut').textContent = state.budget >= BUDGET_MAX ? 'Sans limite' : eur(state.budget);
+    budget.style.setProperty('--p', `${(state.budget / BUDGET_MAX) * 100}%`);
+  };
   $('#q').addEventListener('input', (e) => { state.q = e.target.value; render(); });
-  const out = $('#budgetOut');
-  const showBudget = () => { out.textContent = state.budget >= BUDGET_MAX ? 'sans limite' : eur(state.budget); };
-  $('#budget').addEventListener('input', (e) => { state.budget = +e.target.value; showBudget(); render(); });
+  budget.addEventListener('input', (e) => { state.budget = +e.target.value; showBudget(); render(); });
   showBudget();
   $('#housing').addEventListener('change', (e) => { state.housing = e.target.checked; render(); });
   $('#accs').addEventListener('click', (e) => {
@@ -220,6 +277,30 @@ function bind() {
     render();
   });
   for (const k of ['pays', 'langue', 'sort']) $('#' + k).addEventListener('change', (e) => { state[k] = e.target.value; render(); });
+  $('#fReset').addEventListener('click', () => {
+    Object.assign(state, { q: '', budget: BUDGET_MAX, housing: false, pays: '', langue: '' });
+    state.acc.clear();
+    $('#filterForm').reset();
+    document.querySelectorAll('#accs button').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    state.sort = $('#sort').value;
+    showBudget();
+    render();
+  });
+  $('#fDone').addEventListener('click', () => filters.close());
+  $('#openFilters').addEventListener('click', () => openSheet(filters));
+  $('#openBasket').addEventListener('click', () => openSheet($('#basket')));
+  wireSheet(filters);
+  wireSheet($('#basket'));
+  layoutFilters();
+  matchMedia('(max-width: 767px)').addEventListener('change', () => { layoutFilters(); setTimeout(() => map.invalidateSize(), 400); });
+
+  // poignée de la liste (téléphone) : agrandir / réduire
+  $('#grab').addEventListener('click', () => {
+    const on = document.body.classList.toggle('expanded');
+    $('#grab').setAttribute('aria-expanded', on);
+    $('#grab .sr').textContent = on ? 'Réduire la liste' : 'Agrandir la liste';
+    setTimeout(() => map.invalidateSize(), 400);
+  });
 
   $('#list').addEventListener('click', (e) => { const b = e.target.closest('.open'); if (b) select(+b.dataset.i); });
   $('#list').addEventListener('change', (e) => {
@@ -230,7 +311,8 @@ function bind() {
     renderBasket();
   });
   $('#close').addEventListener('click', closeDetail);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDetail(); });
+  // Échap : les feuilles modales se ferment d'elles-mêmes ; sinon on ferme la fiche
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('dialog:modal')) closeDetail(); });
   $('#europe').addEventListener('click', () => { closeDetail(); europeView(); });
 }
 

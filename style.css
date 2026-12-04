@@ -60,7 +60,7 @@ h1 { font-size: 1.1rem; margin: 0 0 10px; }
   background: var(--surface); border-radius: var(--r); box-shadow: var(--shadow); border: 2px solid transparent;
 }
 .card.sel { border-color: var(--accent); }
-.card .pick { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--navy); flex: none; }
+.card .pick { margin: 2px 0 0; width: 24px; height: 24px; accent-color: var(--navy); flex: none; }
 .card .open { all: unset; flex: 1; cursor: pointer; display: grid; gap: 2px; border-radius: 6px; }
 .card .open:focus-visible { outline: 3px solid #4d8dff; outline-offset: 2px; }
 .name { font-weight: 650; }
@@ -73,7 +73,7 @@ h1 { font-size: 1.1rem; margin: 0 0 10px; }
 /* couleurs d'accessibilité (fond + texte contrasté) */
 .a1 { --c: var(--a1); --t: #fff; } .a2 { --c: var(--a2); --t: #fff; } .a3 { --c: var(--a3); --t: #1a1a1a; }
 .a4 { --c: var(--a4); --t: #1a1a1a; } .a5 { --c: var(--a5); --t: #fff; }
-.b.acc, .pin, .accs button[aria-pressed=true], .gauge .on { background: var(--c); color: var(--t); }
+.b.acc, .pin::before, .accs button[aria-pressed=true], .gauge .on { background: var(--c); color: var(--t); }
 
 /* ---------- Mes candidatures ---------- */
 .basket {
@@ -91,8 +91,14 @@ h1 { font-size: 1.1rem; margin: 0 0 10px; }
   position: absolute; top: 10px; right: 10px; z-index: 1000; padding: 8px 14px; border: 0; border-radius: 8px;
   background: var(--navy); color: #fff; box-shadow: var(--shadow); cursor: pointer; font-weight: 600;
 }
-.pin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); transition: transform .2s; }
-.pin.hl { transform: scale(1.6); border-color: var(--navy); box-shadow: 0 0 0 4px rgba(31,56,100,.35); }
+/* zone tactile de 32 px autour d'un point de 20 px (cible mobile >= 24 px) */
+.pin { display: grid; place-items: center; }
+.pin::before {
+  content: ''; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0,0,0,.4); transition: transform .2s; box-sizing: border-box;
+}
+.pin.hl::before { transform: scale(1.5); border-color: var(--navy); box-shadow: 0 0 0 4px rgba(31,56,100,.35); }
+.pin:focus-visible { outline: 3px solid #4d8dff; border-radius: 50%; }
 
 /* ---------- Fiche ---------- */
 .detail {
@@ -135,3 +141,5 @@ h1 { font-size: 1.1rem; margin: 0 0 10px; }
   }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.leaflet-container .leaflet-control-attribution a { color: #1F3864; text-decoration: underline; }
+.src { margin-top: 0; font-size: .78rem; }

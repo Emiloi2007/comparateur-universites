@@ -131,7 +131,7 @@ const sec = (ico, title, body) => `<section><h3><span aria-hidden="true">${ico}<
 const dl = (rows) => `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 
 function detailHtml(u) {
-  const local = u.devise === 'EUR' ? '' : ` <small>(${u.frais.toLocaleString('fr-FR')} ${esc(u.devise)})</small>`;
+  const local = u.devise === 'EUR' ? '' : ` <small>(${(u.frais ?? 0).toLocaleString('fr-FR')} ${esc(u.devise)})</small>`;
   const gauge = [1, 2, 3, 4, 5].map((n) => `<span class="${n <= u.acc ? 'on a' + u.acc : ''}"></span>`).join('');
   const link = /^https?:\/\//.test(u.lien || '')
     ? `<a class="btn" href="${esc(u.lien)}" target="_blank" rel="noopener noreferrer">Voir le programme ↗<span class="sr"> (nouvel onglet)</span></a>` : '';
@@ -139,7 +139,7 @@ function detailHtml(u) {
       <h2 id="dTitle">${esc(u.nom)}</h2>
       <p><span aria-hidden="true">${FLAGS[u.pays] || ''}</span> ${esc(u.ville)}, ${esc(u.pays)}</p>
       <p class="prog">${esc(u.prog)}</p>
-      <p>Langue : ${esc(u.langue)} · Durée : ${u.duree.toLocaleString('fr-FR')} ans</p>
+      <p>Langue : ${esc(u.langue)} · Durée : ${u.duree != null ? u.duree.toLocaleString('fr-FR') : '?'} ans</p>
     </header>
     ${sec('💶', 'Budget', dl([
       ['Frais de scolarité', `${u.fraisEur ? eur(u.fraisEur) : '0 €'}/an${local}`],
@@ -234,15 +234,91 @@ function bind() {
   $('#europe').addEventListener('click', () => { closeDetail(); europeView(); });
 }
 
+/* ---------- Source des données : Google Sheet en direct, universites.json en secours ---------- */
+const SHEET_ID = '1dYtFqrrvH1R0awUQYdzcRDIEQAKNBFs-rfT1WFUNJqs';
+const GID_UNIVERSITES = 0; // onglet « Universités »
+const GID_COORDS = 3; // onglet « Coordonnées (site) » : Latitude, Longitude, Groupe de candidature
+const csvUrl = (gid) => `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${gid}`;
+
+// Colonne du Sheet (début de l'en-tête) -> champ du site
+const COLS = {
+  nom: 'Université', ville: 'Ville', pays: 'Pays', prog: 'Programme', langue: 'Langue', duree: 'Durée',
+  devise: 'Devise', frais: 'Frais/an (devise', fraisEur: 'Frais/an (€', logement: 'Logement',
+  ft: 'Classement FT', qs: 'Classement QS', niveau: 'Niveau', acc: 'Accessibilit', vise: 'Note visée',
+  bac: 'Critères', tests: 'Tests', plateforme: 'Plateforme', frais_candidature_eur: 'Frais de candidature',
+  lien: 'Lien', alumni: 'Alumni', rem: 'Remarques',
+};
+const NUMS = new Set(['duree', 'frais', 'fraisEur', 'logement', 'acc', 'frais_candidature_eur']);
+// « 41 900 », « 1 100 € », « 51,5144 » -> nombre ; cellule vide -> null
+const num = (s) => { const t = String(s ?? '').replace(/[^\d,.-]/g, '').replace(',', '.'); return t && !isNaN(t) ? +t : null; };
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [], cell = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+    else if (c !== '\r') cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+async function loadSheet() {
+  const [main, coords] = await Promise.all([GID_UNIVERSITES, GID_COORDS].map(async (gid) => {
+    const r = await fetch(csvUrl(gid), { cache: 'no-store' });
+    if (!r.ok) throw new Error(`Sheet ${r.status}`);
+    return parseCsv(await r.text());
+  }));
+  const col = (head, label) => head.findIndex((h) => h.trim().startsWith(label));
+  const [head, ...rows] = main;
+  const [chead, ...crows] = coords;
+  const ix = Object.fromEntries(Object.entries(COLS).map(([k, label]) => [k, col(head, label)]));
+  const c = { nom: col(chead, 'Université'), lat: col(chead, 'Latitude'), lng: col(chead, 'Longitude'), grp: col(chead, 'Groupe') };
+  if (ix.nom < 0 || c.lat < 0 || c.lng < 0) throw new Error('colonnes du Sheet introuvables');
+  const geo = new Map(crows.map((r) => [(r[c.nom] || '').trim(), r]));
+
+  const data = [];
+  for (const r of rows) {
+    if (!(r[ix.nom] || '').trim()) continue;
+    const u = {};
+    for (const k in ix) { const v = (r[ix[k]] ?? '').trim(); u[k] = NUMS.has(k) ? num(v) : v; }
+    const g = geo.get(u.nom) || [];
+    u.lat = num(g[c.lat]);
+    u.lng = num(g[c.lng]);
+    u.groupe_candidature = (g[c.grp] || '').trim();
+    if (u.lat == null || u.lng == null) { console.warn(`Pas de coordonnées pour « ${u.nom} » (onglet Coordonnées) : école masquée.`); continue; }
+    data.push(u);
+  }
+  if (!data.length) throw new Error('Sheet vide');
+  return data;
+}
+
+async function loadData() {
+  try {
+    return { data: await loadSheet(), src: 'Données : Google Sheet (à jour)' };
+  } catch (err) {
+    console.warn('Google Sheet indisponible, fichier de secours utilisé :', err);
+    const r = await fetch('universites.json');
+    if (!r.ok) throw new Error(r.status);
+    return { data: await r.json(), src: 'Données : copie de secours (universites.json)' };
+  }
+}
+
 /* ---------- Démarrage ---------- */
-fetch('universites.json')
-  .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
-  .then((data) => {
+loadData()
+  .then(({ data, src }) => {
+    $('#src').textContent = src;
     U = data.map((u, i) => {
-      const fraisEur = u.frais * (RATES[u.devise] ?? 1);
+      const fraisEur = u.fraisEur ?? (u.frais || 0) * (RATES[u.devise] ?? 1);
       return {
         ...u, i, fraisEur,
-        cout: fraisEur + u.logement * HOUSING_MONTHS,
+        cout: fraisEur + (u.logement || 0) * HOUSING_MONTHS,
         qsR: rank(u.qs, /(\d+)\s*r?e\s+Europe/),
         ftR: rank(u.ft, /^(\d+)e/),
         grp: u.groupe_candidature || 'Autres portails',
@@ -255,7 +331,7 @@ fetch('universites.json')
 
     markers = U.map((u) => L.marker([u.lat, u.lng], {
       title: u.nom, alt: u.nom, keyboard: true, riseOnHover: true,
-      icon: L.divIcon({ className: `pin a${u.acc}`, iconSize: [18, 18] }),
+      icon: L.divIcon({ className: `pin a${u.acc}`, iconSize: [32, 32] }),
     }).on('click', () => select(u.i)));
 
     bind();

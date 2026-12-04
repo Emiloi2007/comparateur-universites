@@ -24,7 +24,13 @@ Astuce : `?u=<numéro>` à la fin de l'adresse ouvre directement la fiche d'une 
 
 ## Mettre à jour les données
 
-Remplacer `universites.json` par la nouvelle version (même structure de champs), puis :
+Les données viennent **directement du Google Sheet** « Eloi Etude » : il suffit de le modifier, et le site affiche les changements au prochain chargement de la page. Il n'y a rien à pousser sur GitHub.
+
+- Onglet **Universités** : une ligne par école. Le site repère les colonnes par le début de leur titre (« Université », « Ville », « Frais/an (€) », « Accessibilité »…). On peut donc ajouter des colonnes ou en changer l'ordre, mais il ne faut pas renommer ces titres.
+- Onglet **Coordonnées (site)** : pour chaque école, Latitude, Longitude et **Groupe de candidature**. Le nom de l'école doit être écrit exactement comme dans l'onglet Universités. Une école sans coordonnées n'apparaît pas sur le site.
+- Le Sheet doit rester partagé en « Tous les utilisateurs disposant du lien : Lecteur ».
+
+Si Google ne répond pas, le site utilise la copie de secours `universites.json` et l'indique sous la liste (« copie de secours »). Pour rafraîchir cette copie, remplacer le fichier puis :
 
 ```
 git add universites.json
@@ -32,8 +38,8 @@ git commit -m "Mise à jour des données"
 git push
 ```
 
-Le site se met à jour tout seul en une à deux minutes.
+Le lien vers le Sheet (son identifiant et les numéros d'onglets `gid`) est en haut de la section « Source des données » dans `app.js`.
 
-Champs utilisés : `nom, ville, pays, prog, langue, duree, devise, frais, logement, ft, qs, niveau, acc, vise, bac, tests, plateforme, frais_candidature_eur, groupe_candidature, lien, alumni, lat, lng, rem`. `frais_candidature_eur` peut valoir `null` (affiché « non communiqué »).
+Champs de `universites.json` : `nom, ville, pays, prog, langue, duree, devise, frais, logement, ft, qs, niveau, acc, vise, bac, tests, plateforme, frais_candidature_eur, groupe_candidature, lien, alumni, lat, lng, rem`. `frais_candidature_eur` peut valoir `null` (affiché « non communiqué »).
 
-Les taux de change (GBP 1.15, CHF 1.07) et l'ordre des groupes de candidature sont en haut de `app.js`. Les choix « Mes candidatures » sont gardés dans le navigateur (localStorage), donc propres à chaque appareil.
+Les frais en € viennent de la colonne « Frais/an (€) » du Sheet (donc des taux de l'onglet Hypothèses). Les taux en haut de `app.js` (GBP 1.15, CHF 1.07) ne servent que si cette colonne est vide ou pour la copie de secours. L'ordre des groupes de candidature est aussi en haut de `app.js`. Les choix « Mes candidatures » sont gardés dans le navigateur (localStorage), donc propres à chaque appareil.
